@@ -1,0 +1,18 @@
+# build output
+bin/
+obj/
+publish/
+_stage/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+
+# webview profile
+*.WebView2/
+
+# os
+Thumbs.db
+desktop.ini
