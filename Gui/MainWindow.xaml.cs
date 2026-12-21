@@ -80,16 +80,21 @@ public partial class MainWindow : Window
         });
     }
 
-    private int _lastVirtualIndex = -2;
     private int _lastPlayedIndex = -1;
+
+    private int _physicalIndex = -1;
+    private int _virtualIndex = -1;
+    private int _lastVirtualIndex = -2;
 
     private void RefreshVirtualIndex()
     {
-        int idx = Core.DirectInputProbe.FindVirtualPadIndex();
-        if (idx == _lastVirtualIndex) return;
-        _lastVirtualIndex = idx;
-        Send("virtualIndex", new { index = idx });
-        Core.Log.Write($"VIRTUAL_INDEX {idx}");
+        var (phys, virt) = Core.DirectInputProbe.FindPadIndices();
+        if (virt < 0) return;               // never downgrade a known index
+        if (virt == _lastVirtualIndex && phys == _physicalIndex) return;
+        _lastVirtualIndex = virt;
+        _physicalIndex = phys;
+        Send("padIndices", new { physical = phys, virtualIndex = virt });
+        Core.Log.Write($"PAD_INDICES physical={phys} virtual={virt}");
     }
 
     private void OnRelayFrame(Core.StickFrame f)
@@ -103,19 +108,18 @@ public partial class MainWindow : Window
     {
         _rumble[0] = heavy;
         _rumble[1] = light;
-        _rumbleDirty = 1;
     }
 
     private readonly byte[] _rumble = new byte[2];
-    private int _rumbleDirty;
 
     private void PumpUi()
     {
         Interlocked.Exchange(ref _uiPump, 0);
         Core.StickFrame? last = null;
         while (_uiQueue.TryDequeue(out var f)) last = f;
+        // Send the current level every frame. Sending it only once made the
+        // UI read it as "rumbling, then stopped" and flicker the state.
         byte heavy = _rumble[0], light = _rumble[1];
-        if (Interlocked.Exchange(ref _rumbleDirty, 0) == 0) { heavy = 0; light = 0; }
         if (last is { } v)
         {
             Send("frame", new
@@ -238,6 +242,22 @@ public partial class MainWindow : Window
             Send("error", new { message = _relay.LastError ?? "Failed to start relay." });
             return;
         }
+
+        // Both pads exist right now: tell the UI which browser index is the
+        // physical one, so it never drives the virtual pad.
+        // The virtual pad needs a moment to show up in the DirectInput
+        // enumeration, so keep looking for it for a short while.
+        int physIdx = -1, virtIdx = -1;
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            (physIdx, virtIdx) = Core.DirectInputProbe.FindPadIndices();
+            if (virtIdx >= 0) break;
+            Thread.Sleep(100);
+        }
+        _physicalIndex = physIdx;
+        _virtualIndex = virtIdx;
+        Send("padIndices", new { physical = physIdx, virtualIndex = virtIdx });
+        Core.Log.Write($"PAD_INDICES physical={physIdx} virtual={virtIdx}");
 
         // With the corrected virtual pad live, hide the physical one so the
         // game can only read the fixed data.

@@ -456,7 +456,7 @@
   const RUMBLE_MS = 5000;          // long duration, refreshed well before it ends
   const REFRESH_MS = 4000;         // keep a sustained rumble alive (effect lasts 5s)
   const MIN_INTERVAL = 100;        // never restart the effect more often than this
-  const STEP = 0.10;               // quantise the level so restarts stay rare
+  const STEP = 0.05;               // quantise the level so restarts stay rare
   let stateSlot = -1, stateVirt = '';
 
   const CX = 120, CY = 120, R = 92, FULL = 32767;
@@ -469,6 +469,7 @@
   // any rumble it receives back to us as if the game had asked for it, which
   // feeds back into the UI and makes the sliders jump around.
   let virtualPadIndex = -1;
+  let physicalPadIndex = -1;
   let lastPlayedIdx = -1;
   let lastStateLabel = '';
   let lastRumbleErr = '';
@@ -487,11 +488,15 @@
     for (let i = 0; i < pads.length; i++) {
       const gp = pads[i];
       if (!gp || !gp.vibrationActuator || !gp.vibrationActuator.playEffect) continue;
-      if (isVirtualPad(gp, gp.index !== undefined ? gp.index : i)) {
-        uiLog('SKIP virtual pad idx=' + (gp.index !== undefined ? gp.index : i));
+      const gidx = gp.index !== undefined ? gp.index : i;
+      // Drive the physical pad only. Touching the virtual one makes it echo
+      // the rumble back and the UI fights with itself.
+      if (physicalPadIndex >= 0) {
+        if (gidx !== physicalPadIndex) { uiLog('SKIP idx=' + gidx); continue; }
+      } else if (isVirtualPad(gp, gidx)) {
+        uiLog('SKIP virtual idx=' + gidx);
         continue;
       }
-      const gidx = gp.index !== undefined ? gp.index : i;
       if (gidx !== lastPlayedIdx) { lastPlayedIdx = gidx; post('playIndex', {index:gidx}); }
       try {
         const pr = gp.vibrationActuator.playEffect('dual-rumble', {
@@ -517,13 +522,22 @@
   function pushRumble(force){
     const now = performance.now();
 
-    let h, l;
-    if (manualMode) { h = manualHeavy / 100; l = manualLight / 100; }
-    else            { h = gameHeavy / 255;   l = gameLight / 255;   }
+    let rawH, rawL;
+    if (manualMode) { rawH = manualHeavy / 100; rawL = manualLight / 100; }
+    else            { rawH = gameHeavy / 255;   rawL = gameLight / 255;   }
+
+    // The label follows the level that is wanted right now, so it does not
+    // lag behind or flicker when the effect update gets rate limited.
+    const label = (rawH || rawL) ? t('rumbleLive') : t('rumbleNone');
+    if (label !== lastStateLabel) {
+      lastStateLabel = label;
+      $('rumbleState').textContent = label;
+      uiLog('STATE ' + label);
+    }
 
     // quantise so tiny slider movements do not restart the effect
-    h = Math.round(h / STEP) * STEP;
-    l = Math.round(l / STEP) * STEP;
+    const h = Math.round(rawH / STEP) * STEP;
+    const l = Math.round(rawL / STEP) * STEP;
 
     const changed = (h !== lastHeavy || l !== lastLight);
     const expired = (now - lastIssue) > REFRESH_MS;
@@ -535,12 +549,6 @@
 
     lastHeavy = h; lastLight = l; lastIssue = now;
     vibrate(h, l, (h || l) ? RUMBLE_MS : 0);
-    const label = (h || l) ? t('rumbleLive') : t('rumbleNone');
-    if (label !== lastStateLabel) {
-      lastStateLabel = label;
-      $('rumbleState').textContent = label;
-      uiLog('STATE ' + label);
-    }
   }
 
   // Lists the pads the browser exposes and marks which one we drive.
@@ -581,6 +589,7 @@
     else if (m.type === 'error') onError(m.payload);
     else if (m.type === 'hiddenState') onHidden(m.payload);
     else if (m.type === 'virtualIndex') onVirtualIndex(m.payload);
+    else if (m.type === 'padIndices') onPadIndices(m.payload);
     else if (m.type === 'virtualPadFound') onVirtualPadFound(m.payload);
   }
   if (bridge) bridge.addEventListener('message', onHostMessage);
@@ -619,6 +628,36 @@
   function onHidden(p){ /* handled by the host on startup */ }
 
   /* ---------------- render ---------------- */
+  // The host enumerates DirectInput - the same source Chrome uses - so the
+  // positions it reports are the browser's gamepad indices.
+  function onPadIndices(p){
+    if (!p) return;
+    const phys = (p.physical !== undefined) ? p.physical : -1;
+    const virt = (p.virtualIndex !== undefined) ? p.virtualIndex : -1;
+    if (phys === physicalPadIndex && virt === virtualPadIndex) return;
+    physicalPadIndex = phys;
+    virtualPadIndex = virt;
+    uiLog('padIndices physical=' + phys + ' virtual=' + virt);
+  }
+
+  function onVirtualIndex(p){
+    const idx = (p && p.index !== undefined) ? p.index : -1;
+    if (idx < 0) return;                  // never downgrade a known index
+    if (idx === virtualPadIndex) return;
+    virtualPadIndex = idx;
+    uiLog('virtualPadIndex=' + idx);
+  }
+
+  function onVirtualPadFound(p){
+    // Only trust this when the host does not know the layout yet; otherwise a
+    // stray feedback event would ban the wrong pad.
+    if (physicalPadIndex >= 0) return;
+    const idx = (p && p.index !== undefined) ? p.index : -1;
+    if (idx < 0 || idx === virtualPadIndex) return;
+    virtualPadIndex = idx;
+    uiLog('virtualPadFound -> skip index ' + idx);
+  }
+
   function onFrame(f){
     latest = f; if (!pending) { pending = true; requestAnimationFrame(draw); }
   }

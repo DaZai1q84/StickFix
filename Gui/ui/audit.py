@@ -124,6 +124,13 @@ for i, line in enumerate(css_lines, start=1):
             problems.append(f"css orphan declaration at line {i}: {stripped[:60]}")
     depth += opens - closes
 
+# ---------- javascript: every called handler must be defined ----------
+called = set(re.findall(r"(on[A-Z][A-Za-z0-9_]+)[ ]*[(]", js))
+defined = set(re.findall(r"function\s+(\w+)\s*\(", js))
+undefined = sorted(c for c in called if c not in defined)
+if undefined:
+    problems.append(f"js handler called but not defined : {undefined}")
+
 # ---------- i18n ----------
 keys_used = set(re.findall(r'data-i18n="([^"]+)"', s))
 
