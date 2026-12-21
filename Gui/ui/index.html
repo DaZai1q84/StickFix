@@ -338,6 +338,7 @@
           <dt data-i18n="kvVirtual">虚拟手柄</dt><dd id="kVirt">—</dd>
           <dt data-i18n="kvMax">物理最大值</dt><dd id="kMax">—</dd>
           <dt data-i18n="kvRights">权限</dt><dd id="kAdmin">—</dd>
+          <dt data-i18n="kvBrowser">浏览器识别</dt><dd id="kBrowser">—</dd>
         </dl>
 
         <div class="hint" id="adminHint" style="display:none">
@@ -371,6 +372,7 @@
       noteAutoLow:'请先把两个摇杆都推到最底，再点「自动」。',
       noteAutoOk:'右摇杆最大 {0} → {1}×；左摇杆最大 {2} → {3}×。',
       kvSource:'来源', kvVirtual:'虚拟手柄', kvMax:'物理最大值', kvRights:'权限',
+      kvBrowser:'浏览器识别',
       admin:'管理员', standard:'标准', notFound:'未找到',
       stageTitle:'键位绑定',
       rumble:'震动反馈', motorLow:'左马达 · 低频', motorHigh:'右马达 · 高频',
@@ -393,6 +395,7 @@
       noteAutoLow:'Push both sticks fully first, then press Auto.',
       noteAutoOk:'Right max {0} → {1}×; left max {2} → {3}×.',
       kvSource:'Source', kvVirtual:'Virtual pad', kvMax:'Physical max', kvRights:'Rights',
+      kvBrowser:'Browser pads',
       admin:'Administrator', standard:'Standard', notFound:'not found',
       stageTitle:'Key bindings',
       rumble:'Rumble', motorLow:'Left · low freq', motorHigh:'Right · high freq',
@@ -429,9 +432,41 @@
   let latest = null, pending = false;
   let physMaxR = 0, physMaxL = 0;
   let noteState = { key:'noteIdle', args:[], kind:'' };
+  let lastHeavy = -1, lastLight = -1;
   let stateSlot = -1, stateVirt = '';
 
   const CX = 120, CY = 120, R = 92, FULL = 32767;
+
+  /* ---------------- rumble ---------------- */
+  // The vendor's own web tool drives rumble through the Chromium Gamepad API.
+  // We use the exact same call, because XInputSetState is not honoured by
+  // this controller's driver.
+  function vibrate(strong, weak, duration){
+    if (!navigator.getGamepads) return;
+    let pads = [];
+    try { pads = navigator.getGamepads() || []; } catch (e) { return; }
+    for (const gp of pads) {
+      if (!gp || !gp.vibrationActuator || !gp.vibrationActuator.playEffect) continue;
+      try {
+        const pr = gp.vibrationActuator.playEffect('dual-rumble', {
+          startDelay: 0,
+          duration: Math.max(30, duration | 0),
+          weakMagnitude: Math.max(0, Math.min(1, weak)),
+          strongMagnitude: Math.max(0, Math.min(1, strong))
+        });
+        if (pr && pr.catch) pr.catch(() => {});
+      } catch (e) {}
+    }
+  }
+
+  function browserPadCount(){
+    try {
+      const pads = navigator.getGamepads ? (navigator.getGamepads() || []) : [];
+      let n = 0;
+      for (const gp of pads) if (gp) n++;
+      return String(n);
+    } catch (e) { return 'err'; }
+  }
 
   /* ---------------- bridge ---------------- */
   function onHostMessage(e){
@@ -499,6 +534,13 @@
     const heavy = f.rumbleHeavy || 0, light = f.rumbleLight || 0;
     $('rumbleHeavy').style.width = (heavy / 255 * 100) + '%';
     $('rumbleLight').style.width = (light / 255 * 100) + '%';
+
+    // forward the game's rumble to the physical pad through the Gamepad API
+    if (heavy !== lastHeavy || light !== lastLight) {
+      lastHeavy = heavy; lastLight = light;
+      if (heavy || light) vibrate(heavy / 255, light / 255, 200);
+      else vibrate(0, 0, 60);
+    }
     $('rumbleState').textContent = (heavy || light) ? t('rumbleLive') : t('rumbleNone');
     $('rumbleHint').textContent = f.rumbleErr || t('rumbleIdle');
 
@@ -546,6 +588,8 @@
     $('kSlot').textContent  = stateSlot >= 0 ? ('slot ' + stateSlot) : t('notFound');
     $('kVirt').textContent  = stateVirt || '\u2014';
     $('kAdmin').textContent = admin ? t('admin') : t('standard');
+    const bp = $('kBrowser');
+    if (bp) bp.textContent = browserPadCount();
   }
 
   function setNote(key, args, kind){
@@ -650,12 +694,12 @@
     setTimeout(() => { el.style.width = '0%'; }, ms);
   }
   $('testHeavy').addEventListener('click', () => {
-    pulseBar('rumbleHeavy', 80, 600);
-    post('testRumble', {heavy:200, light:0, ms:600});
+    pulseBar('rumbleHeavy', 80, 800);
+    vibrate(0.8, 0, 800);
   });
   $('testLight').addEventListener('click', () => {
-    pulseBar('rumbleLight', 80, 600);
-    post('testRumble', {heavy:0, light:200, ms:600});
+    pulseBar('rumbleLight', 80, 800);
+    vibrate(0, 0.8, 800);
   });
 
   $('langEn').addEventListener('click', () => { lang='en'; localStorage.setItem('stickfix.lang',lang); applyLang(); });
@@ -667,6 +711,7 @@
     $('langEn').classList.toggle('on', lang === 'en');
     $('langZh').classList.toggle('on', lang === 'zh');
     renderNote(); updateStatus(); renderKv();
+    setInterval(renderKv, 1000);
   }
 
   loadBinds();

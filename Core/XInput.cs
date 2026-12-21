@@ -53,6 +53,9 @@ public static class XInput
     [DllImport("xinput9_1_0.dll", EntryPoint = "XInputSetState")]
     private static extern uint SetState910(uint index, ref StateOut state);
 
+    [DllImport("xinput1_3.dll", EntryPoint = "XInputSetState")]
+    private static extern uint SetState130(uint index, ref StateOut state);
+
     private static readonly bool Use140 = NativeLibrary.TryLoad("xinput1_4.dll", out _);
 
     public static bool TryGetState(uint index, out Gamepad pad)
@@ -89,7 +92,15 @@ public static class XInput
             }
         };
         uint r = Use140 ? SetState140(index, ref st) : SetState910(index, ref st);
-        return r == 0;
+        if (r == 0) return true;
+
+        // Some drivers only honour the rumble through a different XInput
+        // generation, so try the alternatives before giving up.
+        st.Packet = NextPacket();
+        if (SetState910(index, ref st) == 0) return true;
+        st.Packet = NextPacket();
+        if (SetState130(index, ref st) == 0) return true;
+        return false;
     }
 
     public static int FindConnectedSlot()
