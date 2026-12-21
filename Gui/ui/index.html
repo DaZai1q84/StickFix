@@ -324,7 +324,7 @@
             <input type="range" class="rslider" id="rngLight" min="0" max="100" step="1" value="0" />
             <span class="rval" id="valLight">0</span>
           </div>
-          <div class="hint" id="rumbleHint" data-i18n="rumbleIdle">拖动滑块即可直接体验震动；游戏中震动会自动显示</div>
+          <div class="hint" id="rumbleHint"></div>
         </div>
 
         <div class="sep"></div>
@@ -456,12 +456,21 @@
   // The vendor's own web tool drives rumble through the Chromium Gamepad API.
   // We use the exact same call, because XInputSetState is not honoured by
   // this controller's driver.
+  // The virtual pad (ViGEm) must never be driven from here: ViGEm reports
+  // any rumble it receives back to us as if the game had asked for it, which
+  // feeds back into the UI and makes the sliders jump around.
+  function isVirtualPad(gp){
+    const id = ((gp && gp.id) || '').toLowerCase();
+    return id.includes('6e4a8750') || id.includes('nefarius') || id.includes('vigem');
+  }
+
   function vibrate(strong, weak, duration){
     if (!navigator.getGamepads) return;
     let pads = [];
     try { pads = navigator.getGamepads() || []; } catch (e) { return; }
     for (const gp of pads) {
       if (!gp || !gp.vibrationActuator || !gp.vibrationActuator.playEffect) continue;
+      if (isVirtualPad(gp)) continue;
       try {
         const pr = gp.vibrationActuator.playEffect('dual-rumble', {
           startDelay: 0,
@@ -493,11 +502,27 @@
     const expired = (now - lastIssue) > REFRESH_MS;
 
     if (!changed && !expired) return;
-    if (!force && changed && (now - lastIssue) < MIN_INTERVAL) return;
+    // a stop has to go out immediately, otherwise the pad keeps buzzing
+    const stopping = (h === 0 && l === 0);
+    if (!force && !stopping && changed && (now - lastIssue) < MIN_INTERVAL) return;
 
     lastHeavy = h; lastLight = l; lastIssue = now;
     vibrate(h, l, (h || l) ? RUMBLE_MS : 0);
     $('rumbleState').textContent = (h || l) ? t('rumbleLive') : t('rumbleNone');
+  }
+
+  // Lists the pads the browser exposes and marks which one we drive.
+  function padList(){
+    try {
+      const pads = navigator.getGamepads ? (navigator.getGamepads() || []) : [];
+      const out = [];
+      for (const gp of pads) {
+        if (!gp) continue;
+        const id = (gp.id || '?');
+        out.push(id.slice(0, 22) + (isVirtualPad(gp) ? ' [虚拟]' : ' [物理]'));
+      }
+      return out.join('   ') || t('rumbleNone');
+    } catch (e) { return 'err'; }
   }
 
   function browserPadCount(){
@@ -760,6 +785,7 @@
     renderNote(); updateStatus(); renderKv();
     setInterval(renderKv, 1000);
     setInterval(() => pushRumble(false), 500);
+    setInterval(() => { $('rumbleHint').textContent = padList(); }, 1500);
   }
 
   loadBinds();
