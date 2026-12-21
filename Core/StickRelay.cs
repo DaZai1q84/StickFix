@@ -155,7 +155,9 @@ public sealed class StickRelay : IDisposable
                 lx, ly, rx, ry,
                 g.Buttons, g.LeftTrigger, g.RightTrigger));
 
-            Thread.Sleep(4);
+            // 1 ms keeps the virtual pad within one tick of the physical one.
+            // The pad's own report rate (125-250 Hz) is the real limit.
+            Thread.Sleep(1);
         }
     }
 

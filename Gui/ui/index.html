@@ -121,6 +121,9 @@
   .rumblerow .meter{flex:1 1 auto;max-width:none}
   .b.tiny{width:auto;height:22px;padding:0 9px;font-size:10px;flex:0 0 auto;
           border-radius:6px;color:var(--ink-dim)}
+  .rslider{flex:1 1 auto;min-width:60px;max-width:none}
+  .rval{font-family:var(--mono);font-size:10.5px;color:var(--ink-dim);width:30px;
+        text-align:right;flex:0 0 auto;font-variant-numeric:tabular-nums}
 
   /* ---------- side ---------- */
   .side{display:flex;flex-direction:column;min-height:0;min-width:0}
@@ -313,15 +316,15 @@
 
           <div class="rumblerow">
             <span class="rlabel" data-i18n="motorLow">左马达 · 低频</span>
-            <div class="meter"><i id="rumbleHeavy"></i></div>
-            <button class="b tiny" id="testHeavy" data-i18n="test">测试</button>
+            <input type="range" class="rslider" id="rngHeavy" min="0" max="100" step="1" value="0" />
+            <span class="rval" id="valHeavy">0</span>
           </div>
           <div class="rumblerow">
             <span class="rlabel" data-i18n="motorHigh">右马达 · 高频</span>
-            <div class="meter"><i id="rumbleLight"></i></div>
-            <button class="b tiny" id="testLight" data-i18n="test">测试</button>
+            <input type="range" class="rslider" id="rngLight" min="0" max="100" step="1" value="0" />
+            <span class="rval" id="valLight">0</span>
           </div>
-          <div class="hint" id="rumbleHint" data-i18n="rumbleIdle">游戏发来的震动会实时转发到物理手柄</div>
+          <div class="hint" id="rumbleHint" data-i18n="rumbleIdle">拖动滑块即可直接体验震动；游戏中震动会自动显示</div>
         </div>
 
         <div class="sep"></div>
@@ -432,7 +435,14 @@
   let latest = null, pending = false;
   let physMaxR = 0, physMaxL = 0;
   let noteState = { key:'noteIdle', args:[], kind:'' };
-  let lastHeavy = -1, lastLight = -1;
+
+  // Rumble state. The game drives it through gameHeavy/gameLight; dragging a
+  // slider takes over temporarily (manualUntil) so a manual test is not
+  // cancelled by the next frame from the host.
+  let gameHeavy = 0, gameLight = 0;
+  let manualHeavy = 0, manualLight = 0, manualUntil = 0;
+  let sliderActive = false, lastHeavy = -1, lastLight = -1;
+  const RUMBLE_MS = 5000;   // long duration, re-issued on every level change
   let stateSlot = -1, stateVirt = '';
 
   const CX = 120, CY = 120, R = 92, FULL = 32767;
@@ -457,6 +467,23 @@
         if (pr && pr.catch) pr.catch(() => {});
       } catch (e) {}
     }
+  }
+
+  // Decides what the pad should be doing right now and pushes it.
+  function pushRumble(){
+    const now = performance.now();
+    let heavy, light, duration;
+    if (now < manualUntil) {
+      heavy = manualHeavy / 100; light = manualLight / 100;
+      duration = RUMBLE_MS;
+    } else {
+      heavy = gameHeavy / 255; light = gameLight / 255;
+      duration = (heavy || light) ? RUMBLE_MS : 0;
+    }
+    if (heavy === lastHeavy && light === lastLight) return;
+    lastHeavy = heavy; lastLight = light;
+    vibrate(heavy, light, duration);
+    $('rumbleState').textContent = (heavy || light) ? t('rumbleLive') : t('rumbleNone');
   }
 
   function browserPadCount(){
@@ -532,14 +559,16 @@
     $('rtBar').style.width = (f.rt / 255 * 100) + '%';
 
     const heavy = f.rumbleHeavy || 0, light = f.rumbleLight || 0;
-    $('rumbleHeavy').style.width = (heavy / 255 * 100) + '%';
-    $('rumbleLight').style.width = (light / 255 * 100) + '%';
-
-    // forward the game's rumble to the physical pad through the Gamepad API
-    if (heavy !== lastHeavy || light !== lastLight) {
-      lastHeavy = heavy; lastLight = light;
-      if (heavy || light) vibrate(heavy / 255, light / 255, 200);
-      else vibrate(0, 0, 60);
+    if (heavy !== gameHeavy || light !== gameLight) {
+      gameHeavy = heavy; gameLight = light;
+      if (!sliderActive) {
+        $('rngHeavy').value = Math.round(heavy / 255 * 100);
+        $('rngLight').value = Math.round(light / 255 * 100);
+        $('valHeavy').textContent = Math.round(heavy / 255 * 100);
+        $('valLight').textContent = Math.round(light / 255 * 100);
+        syncRange($('rngHeavy')); syncRange($('rngLight'));
+      }
+      pushRumble();
     }
     $('rumbleState').textContent = (heavy || light) ? t('rumbleLive') : t('rumbleNone');
     $('rumbleHint').textContent = f.rumbleErr || t('rumbleIdle');
@@ -688,19 +717,32 @@
 
   // Local visual pulse: proves the click reached the UI even if the pad
   // does not vibrate, so a dead button is distinguishable from a dead motor.
-  function pulseBar(id, level, ms){
-    const el = $(id);
-    el.style.width = level + '%';
-    setTimeout(() => { el.style.width = '0%'; }, ms);
+  // Dragging a slider drives the physical pad directly and keeps it running
+  // while the pointer is down.
+  function bindSlider(id, valId, setLevel){
+    const el = $(id), val = $(valId);
+    el.addEventListener('pointerdown', () => { sliderActive = true; });
+    el.addEventListener('input', () => {
+      const v = parseInt(el.value, 10);
+      val.textContent = v;
+      syncRange(el);
+      setLevel(v);
+      manualUntil = performance.now() + 400;
+      lastHeavy = -1; lastLight = -1;   // force a push
+      pushRumble();
+    });
+    const release = () => {
+      sliderActive = false;
+      manualUntil = 0;
+      lastHeavy = -1; lastLight = -1;
+      pushRumble();
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('blur', release);
   }
-  $('testHeavy').addEventListener('click', () => {
-    pulseBar('rumbleHeavy', 80, 800);
-    vibrate(0.8, 0, 800);
-  });
-  $('testLight').addEventListener('click', () => {
-    pulseBar('rumbleLight', 80, 800);
-    vibrate(0, 0.8, 800);
-  });
+  bindSlider('rngHeavy', 'valHeavy', v => { manualHeavy = v; });
+  bindSlider('rngLight', 'valLight', v => { manualLight = v; });
 
   $('langEn').addEventListener('click', () => { lang='en'; localStorage.setItem('stickfix.lang',lang); applyLang(); });
   $('langZh').addEventListener('click', () => { lang='zh'; localStorage.setItem('stickfix.lang',lang); applyLang(); });
