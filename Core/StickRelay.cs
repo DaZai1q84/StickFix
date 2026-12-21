@@ -72,11 +72,19 @@ public sealed class StickRelay : IDisposable
     /// The game drives the virtual pad; we push the same rumble onto the real
     /// controller so the player still feels it.
     /// </summary>
+    /// <summary>
+    /// Set while the UI drives the motors by hand. Anything the virtual pad
+    /// reports during that window is our own vibration coming back, so it is
+    /// dropped instead of being fed back into the UI.
+    /// </summary>
+    public bool SuppressRumble { get; set; }
+
     private void OnFeedback(byte heavy, byte light)
     {
         RumbleHeavy = heavy;
         RumbleLight = light;
         RumbleReceived = true;
+        if (SuppressRumble) return;
         OnRumble?.Invoke(heavy, light);
         PushRumble(heavy, light);
     }

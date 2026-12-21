@@ -142,6 +142,10 @@ public partial class MainWindow : Window
                 case "params": ApplyParams(p); break;
                 case "hidePhysical": SetHidden(p.GetBoolean()); break;
                 case "restartElevated": RestartElevated(); break;
+                case "manualRumble":
+                    if (_relay is not null)
+                        _relay.SuppressRumble = p.TryGetProperty("active", out var ma) && ma.GetBoolean();
+                    break;
                 case "testRumble":
                     _relay?.TestRumble(
                         p.TryGetProperty("heavy", out var hv) ? (byte)hv.GetInt32() : (byte)0,

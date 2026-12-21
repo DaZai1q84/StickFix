@@ -124,6 +124,8 @@
   .rslider{flex:1 1 auto;min-width:60px;max-width:none}
   .rval{font-family:var(--mono);font-size:10.5px;color:var(--ink-dim);width:30px;
         text-align:right;flex:0 0 auto;font-variant-numeric:tabular-nums}
+  .padinfo{height:34px;overflow:hidden;line-height:1.7;margin-top:8px;
+           font-family:var(--mono);font-size:9.5px}
 
   /* ---------- side ---------- */
   .side{display:flex;flex-direction:column;min-height:0;min-width:0}
@@ -324,7 +326,7 @@
             <input type="range" class="rslider" id="rngLight" min="0" max="100" step="1" value="0" />
             <span class="rval" id="valLight">0</span>
           </div>
-          <div class="hint" id="rumbleHint"></div>
+          <div class="hint padinfo" id="rumbleHint"></div>
         </div>
 
         <div class="sep"></div>
@@ -380,7 +382,7 @@
       stageTitle:'键位绑定',
       rumble:'震动反馈', motorLow:'左马达 · 低频', motorHigh:'右马达 · 高频',
       test:'测试', rumbleIdle:'游戏发来的震动会实时转发到物理手柄',
-      rumbleLive:'接收中', rumbleNone:'等待游戏',
+      rumbleLive:'震动中', rumbleNone:'静止',
       resetBind:'重置', capHint:'请按下手柄上想绑定的按键…',
       needAdmin:'未以管理员运行，无法隐藏物理手柄。', restartAdmin:'以管理员身份重启'
     },
@@ -403,7 +405,7 @@
       stageTitle:'Key bindings',
       rumble:'Rumble', motorLow:'Left · low freq', motorHigh:'Right · high freq',
       test:'Test', rumbleIdle:'Rumble from the game is forwarded to the real pad',
-      rumbleLive:'receiving', rumbleNone:'waiting for game',
+      rumbleLive:'Vibrating', rumbleNone:'Idle',
       resetBind:'Reset', capHint:'Now press the button on your pad…',
       needAdmin:'Not running as Administrator - the physical pad cannot be hidden.',
       restartAdmin:'Restart as Administrator'
@@ -442,6 +444,7 @@
   let gameHeavy = 0, gameLight = 0;
   let manualHeavy = 0, manualLight = 0;
   let manualMode = false;          // the sliders are driving the pad
+  let gameRumbleEvents = 0;        // how many rumble updates arrived from the host
   let lastHeavy = -1, lastLight = -1;
   let lastIssue = 0;
   const RUMBLE_MS = 5000;          // long duration, refreshed well before it ends
@@ -512,6 +515,7 @@
   }
 
   // Lists the pads the browser exposes and marks which one we drive.
+  let padInfoCache = '';
   function padList(){
     try {
       const pads = navigator.getGamepads ? (navigator.getGamepads() || []) : [];
@@ -519,9 +523,13 @@
       for (const gp of pads) {
         if (!gp) continue;
         const id = (gp.id || '?');
-        out.push(id.slice(0, 22) + (isVirtualPad(gp) ? ' [虚拟]' : ' [物理]'));
+        out.push(id.slice(0, 20) + (isVirtualPad(gp) ? ' [V]' : ' [P]'));
       }
-      return out.join('   ') || t('rumbleNone');
+      const info = 'pads=' + out.length + ' ' + out.join('  ')
+                 + '  recv=' + gameRumbleEvents;
+      if (info === padInfoCache) return padInfoCache;
+      padInfoCache = info;
+      return info;
     } catch (e) { return 'err'; }
   }
 
@@ -600,6 +608,7 @@
     const heavy = f.rumbleHeavy || 0, light = f.rumbleLight || 0;
     if (heavy !== gameHeavy || light !== gameLight) {
       gameHeavy = heavy; gameLight = light;
+      if (heavy || light) gameRumbleEvents++;
       // a rumble coming from the game takes over from the sliders
       if (heavy || light) manualMode = false;
       if (!manualMode) {
@@ -768,8 +777,13 @@
       syncRange(el);
       setLevel(v);
       manualMode = true;              // the sliders stay in control
+      post('manualRumble', {active:true});
       pushRumble();
     });
+    const done = () => post('manualRumble', {active:false});
+    el.addEventListener('pointerup', done);
+    el.addEventListener('pointercancel', done);
+    el.addEventListener('blur', done);
   }
   bindSlider('rngHeavy', 'valHeavy', v => { manualHeavy = v; });
   bindSlider('rngLight', 'valLight', v => { manualLight = v; });
