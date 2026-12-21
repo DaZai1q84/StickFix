@@ -440,9 +440,14 @@
   // slider takes over temporarily (manualUntil) so a manual test is not
   // cancelled by the next frame from the host.
   let gameHeavy = 0, gameLight = 0;
-  let manualHeavy = 0, manualLight = 0, manualUntil = 0;
-  let sliderActive = false, lastHeavy = -1, lastLight = -1;
-  const RUMBLE_MS = 5000;   // long duration, re-issued on every level change
+  let manualHeavy = 0, manualLight = 0;
+  let manualMode = false;          // the sliders are driving the pad
+  let lastHeavy = -1, lastLight = -1;
+  let lastIssue = 0;
+  const RUMBLE_MS = 5000;          // long duration, refreshed well before it ends
+  const REFRESH_MS = 1500;         // keep a sustained rumble alive
+  const MIN_INTERVAL = 90;         // never restart the effect more often than this
+  const STEP = 0.05;               // quantise the level so restarts stay rare
   let stateSlot = -1, stateVirt = '';
 
   const CX = 120, CY = 120, R = 92, FULL = 32767;
@@ -469,21 +474,30 @@
     }
   }
 
-  // Decides what the pad should be doing right now and pushes it.
-  function pushRumble(){
+  // Decides what the pad should be doing and pushes it, but only when it is
+  // worth restarting the effect: the level has to change noticeably and the
+  // previous effect has to be close to expiring. Restarting playEffect on
+  // every mouse move is what made the rumble stutter.
+  function pushRumble(force){
     const now = performance.now();
-    let heavy, light, duration;
-    if (now < manualUntil) {
-      heavy = manualHeavy / 100; light = manualLight / 100;
-      duration = RUMBLE_MS;
-    } else {
-      heavy = gameHeavy / 255; light = gameLight / 255;
-      duration = (heavy || light) ? RUMBLE_MS : 0;
-    }
-    if (heavy === lastHeavy && light === lastLight) return;
-    lastHeavy = heavy; lastLight = light;
-    vibrate(heavy, light, duration);
-    $('rumbleState').textContent = (heavy || light) ? t('rumbleLive') : t('rumbleNone');
+
+    let h, l;
+    if (manualMode) { h = manualHeavy / 100; l = manualLight / 100; }
+    else            { h = gameHeavy / 255;   l = gameLight / 255;   }
+
+    // quantise so tiny slider movements do not restart the effect
+    h = Math.round(h / STEP) * STEP;
+    l = Math.round(l / STEP) * STEP;
+
+    const changed = (h !== lastHeavy || l !== lastLight);
+    const expired = (now - lastIssue) > REFRESH_MS;
+
+    if (!changed && !expired) return;
+    if (!force && changed && (now - lastIssue) < MIN_INTERVAL) return;
+
+    lastHeavy = h; lastLight = l; lastIssue = now;
+    vibrate(h, l, (h || l) ? RUMBLE_MS : 0);
+    $('rumbleState').textContent = (h || l) ? t('rumbleLive') : t('rumbleNone');
   }
 
   function browserPadCount(){
@@ -561,7 +575,9 @@
     const heavy = f.rumbleHeavy || 0, light = f.rumbleLight || 0;
     if (heavy !== gameHeavy || light !== gameLight) {
       gameHeavy = heavy; gameLight = light;
-      if (!sliderActive) {
+      // a rumble coming from the game takes over from the sliders
+      if (heavy || light) manualMode = false;
+      if (!manualMode) {
         $('rngHeavy').value = Math.round(heavy / 255 * 100);
         $('rngLight').value = Math.round(light / 255 * 100);
         $('valHeavy').textContent = Math.round(heavy / 255 * 100);
@@ -721,25 +737,14 @@
   // while the pointer is down.
   function bindSlider(id, valId, setLevel){
     const el = $(id), val = $(valId);
-    el.addEventListener('pointerdown', () => { sliderActive = true; });
     el.addEventListener('input', () => {
       const v = parseInt(el.value, 10);
       val.textContent = v;
       syncRange(el);
       setLevel(v);
-      manualUntil = performance.now() + 400;
-      lastHeavy = -1; lastLight = -1;   // force a push
+      manualMode = true;              // the sliders stay in control
       pushRumble();
     });
-    const release = () => {
-      sliderActive = false;
-      manualUntil = 0;
-      lastHeavy = -1; lastLight = -1;
-      pushRumble();
-    };
-    el.addEventListener('pointerup', release);
-    el.addEventListener('pointercancel', release);
-    el.addEventListener('blur', release);
   }
   bindSlider('rngHeavy', 'valHeavy', v => { manualHeavy = v; });
   bindSlider('rngLight', 'valLight', v => { manualLight = v; });
@@ -754,6 +759,7 @@
     $('langZh').classList.toggle('on', lang === 'zh');
     renderNote(); updateStatus(); renderKv();
     setInterval(renderKv, 1000);
+    setInterval(() => pushRumble(false), 500);
   }
 
   loadBinds();
