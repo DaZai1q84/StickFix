@@ -696,7 +696,9 @@
       }
       pushRumble();
     }
-    $('rumbleState').textContent = (heavy || light) ? t('rumbleLive') : t('rumbleNone');
+    // The rumble state text belongs to pushRumble() alone. Writing it here
+    // as well made it flicker between the game's rumble and the slider's
+    // manual level on every single frame.
     if (f.rumbleErr !== lastRumbleErr) {
       lastRumbleErr = f.rumbleErr || '';
       $('rumbleHint').textContent = f.rumbleErr || t('rumbleIdle');
