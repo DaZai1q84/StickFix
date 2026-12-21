@@ -1,8 +1,11 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace GameSirStickFix.Core;
 
-/// <summary>Minimal XInput reader (xinput1_4 with fallback to xinput9_1_0).</summary>
+/// <summary>
+/// Minimal XInput reader/writer (xinput1_4 with fallback to xinput9_1_0).
+/// Also used to push rumble back to the physical controller.
+/// </summary>
 public static class XInput
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -17,14 +20,38 @@ public static class XInput
         public short ThumbRY;
     }
 
+    /// <summary>State as written back to the device - carries the two motors.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GamepadOut
+    {
+        public ushort Buttons;
+        public byte LeftTrigger;
+        public byte RightTrigger;
+        public short ThumbLX;
+        public short ThumbLY;
+        public short ThumbRX;
+        public short ThumbRY;
+        public ushort LeftMotorSpeed;   // heavy / low frequency
+        public ushort RightMotorSpeed;  // light / high frequency
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct State { public uint Packet; public Gamepad Gamepad; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StateOut { public uint Packet; public GamepadOut Gamepad; }
 
     [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
     private static extern uint GetState140(uint index, ref State state);
 
     [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")]
     private static extern uint GetState910(uint index, ref State state);
+
+    [DllImport("xinput1_4.dll", EntryPoint = "XInputSetState")]
+    private static extern uint SetState140(uint index, ref StateOut state);
+
+    [DllImport("xinput9_1_0.dll", EntryPoint = "XInputSetState")]
+    private static extern uint SetState910(uint index, ref StateOut state);
 
     private static readonly bool Use140 = NativeLibrary.TryLoad("xinput1_4.dll", out _);
 
@@ -36,10 +63,33 @@ public static class XInput
         return r == 0;
     }
 
-    public static bool TrySetState(uint index, ref Gamepad pad)
+    // The driver compares dwPacketNumber with the previous one and ignores
+    // the state when it does not advance, so it must strictly increase.
+    private static uint _packetCounter = 1;
+
+    private static uint NextPacket() => _packetCounter++;
+
+    /// <summary>Pushes rumble (0-255 per motor) to a physical controller.</summary>
+    public static bool TrySetState(uint index, ref Gamepad pad, byte leftMotor, byte rightMotor)
     {
-        // Only xinput1_4 exposes SetState reliably; harmless if unsupported.
-        return true;
+        var st = new StateOut
+        {
+            Packet = NextPacket(),
+            Gamepad = new GamepadOut
+            {
+                Buttons = pad.Buttons,
+                LeftTrigger = pad.LeftTrigger,
+                RightTrigger = pad.RightTrigger,
+                ThumbLX = pad.ThumbLX,
+                ThumbLY = pad.ThumbLY,
+                ThumbRX = pad.ThumbRX,
+                ThumbRY = pad.ThumbRY,
+                LeftMotorSpeed = leftMotor,
+                RightMotorSpeed = rightMotor,
+            }
+        };
+        uint r = Use140 ? SetState140(index, ref st) : SetState910(index, ref st);
+        return r == 0;
     }
 
     public static int FindConnectedSlot()

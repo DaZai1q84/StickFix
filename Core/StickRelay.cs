@@ -49,9 +49,78 @@ public sealed class StickRelay : IDisposable
         }
 
         _running = true;
+        _vigem.Feedback += OnFeedback;
         _loop = new Thread(Loop) { IsBackground = true, Name = "stick-relay" };
         _loop.Start();
         return true;
+    }
+
+    /// <summary>Rumble levels as requested by the game: (heavy/low, light/high) 0-255.</summary>
+    public event Action<byte, byte>? OnRumble;
+
+    /// <summary>Last rumble values received from the game.</summary>
+    public byte RumbleHeavy { get; private set; }
+    public byte RumbleLight { get; private set; }
+
+    /// <summary>True once the game has sent us any rumble.</summary>
+    public bool RumbleReceived { get; private set; }
+
+    /// <summary>Set when the physical controller refused the rumble command.</summary>
+    public string? RumbleError { get; private set; }
+
+    /// <summary>
+    /// The game drives the virtual pad; we push the same rumble onto the real
+    /// controller so the player still feels it.
+    /// </summary>
+    private void OnFeedback(byte heavy, byte light)
+    {
+        RumbleHeavy = heavy;
+        RumbleLight = light;
+        RumbleReceived = true;
+        OnRumble?.Invoke(heavy, light);
+        PushRumble(heavy, light);
+    }
+
+    private void PushRumble(byte heavy, byte light)
+    {
+        if (SourceSlot < 0) return;
+        if (!XInput.TryGetState((uint)SourceSlot, out var g))
+        {
+            RumbleError = "Controller not found";
+            return;
+        }
+        if (!XInput.TrySetState((uint)SourceSlot, ref g, heavy, light))
+        {
+            RumbleError = "Controller rejected rumble (XInputSetState failed)";
+        }
+        else
+        {
+            RumbleError = null;
+        }
+    }
+
+    /// <summary>
+    /// Manual rumble pulse on the physical controller (for testing).
+    /// The motor value is re-sent continuously, because many pads stop
+    /// vibrating as soon as the output report stops arriving.
+    /// </summary>
+    public void TestRumble(byte heavy, byte light, int milliseconds)
+    {
+        int slot = SourceSlot >= 0 ? SourceSlot : XInput.FindConnectedSlot();
+        if (slot < 0) return;
+
+        int saved = SourceSlot;
+        SourceSlot = slot;
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int total = Math.Max(50, milliseconds);
+        while (sw.Elapsed.TotalMilliseconds < total)
+        {
+            PushRumble(heavy, light);
+            Thread.Sleep(12);
+        }
+        PushRumble(0, 0);
+        SourceSlot = saved;
     }
 
     public string? LastError { get; private set; }
@@ -76,6 +145,11 @@ public sealed class StickRelay : IDisposable
 
             _vigem.Send(g.Buttons, g.LeftTrigger, g.RightTrigger, lx, ly, rx, ry);
 
+            // Many controllers only rumble while output reports keep coming,
+            // so re-send the motor values for as long as the game wants them.
+            if (RumbleHeavy != 0 || RumbleLight != 0)
+                PushRumble(RumbleHeavy, RumbleLight);
+
             OnFrame?.Invoke(new StickFrame(
                 g.ThumbLX, g.ThumbLY, g.ThumbRX, g.ThumbRY,
                 lx, ly, rx, ry,
@@ -96,6 +170,7 @@ public sealed class StickRelay : IDisposable
     public void Stop()
     {
         _running = false;
+        _vigem.Feedback -= OnFeedback;
         _loop?.Join(500);
         _loop = null;
         _vigem.Send(0, 0, 0, 0, 0, 0, 0);

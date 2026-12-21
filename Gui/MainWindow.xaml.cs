@@ -44,6 +44,7 @@ public partial class MainWindow : Window
 
         _relay = new Core.StickRelay();
         _relay.OnFrame += OnRelayFrame;
+        _relay.OnRumble += OnRumble;
 
         // The physical pad is hidden only while the correction is running
         // (there is no virtual pad to fall back on before that).
@@ -76,15 +77,30 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Background, PumpUi);
     }
 
+    private void OnRumble(byte heavy, byte light)
+    {
+        _rumble[0] = heavy;
+        _rumble[1] = light;
+        _rumbleDirty = 1;
+    }
+
+    private readonly byte[] _rumble = new byte[2];
+    private int _rumbleDirty;
+
     private void PumpUi()
     {
         Interlocked.Exchange(ref _uiPump, 0);
         Core.StickFrame? last = null;
         while (_uiQueue.TryDequeue(out var f)) last = f;
+        byte heavy = _rumble[0], light = _rumble[1];
+        if (Interlocked.Exchange(ref _rumbleDirty, 0) == 0) { heavy = 0; light = 0; }
         if (last is { } v)
         {
             Send("frame", new
             {
+                rumbleHeavy = heavy,
+                rumbleLight = light,
+                rumbleErr = _relay?.RumbleError ?? "",
                 rlx = v.RawLX, rly = v.RawLY, rrx = v.RawRX, rry = v.RawRY,
                 olx = v.OutLX, oly = v.OutLY, orx = v.OutRX, ory = v.OutRY,
                 btn = v.Buttons, lt = v.LeftTrigger, rt = v.RightTrigger,
@@ -126,6 +142,12 @@ public partial class MainWindow : Window
                 case "params": ApplyParams(p); break;
                 case "hidePhysical": SetHidden(p.GetBoolean()); break;
                 case "restartElevated": RestartElevated(); break;
+                case "testRumble":
+                    _relay?.TestRumble(
+                        p.TryGetProperty("heavy", out var hv) ? (byte)hv.GetInt32() : (byte)0,
+                        p.TryGetProperty("light", out var lv) ? (byte)lv.GetInt32() : (byte)0,
+                        p.TryGetProperty("ms", out var mv) ? mv.GetInt32() : 400);
+                    break;
                 case "close": Close(); break;
             }
         }

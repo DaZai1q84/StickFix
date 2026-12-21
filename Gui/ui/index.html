@@ -116,6 +116,11 @@
   .meter{flex:1 1 46px;min-width:40px;max-width:130px;height:4px;border-radius:2px;
           background:#23282f;overflow:hidden}
   .meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .06s linear}
+  .rumblerow{display:flex;align-items:center;gap:9px;margin-bottom:7px}
+  .rumblerow .rlabel{font-size:10.5px;color:var(--ink-dim);width:84px;flex:0 0 auto}
+  .rumblerow .meter{flex:1 1 auto;max-width:none}
+  .b.tiny{width:auto;height:22px;padding:0 9px;font-size:10px;flex:0 0 auto;
+          border-radius:6px;color:var(--ink-dim)}
 
   /* ---------- side ---------- */
   .side{display:flex;flex-direction:column;min-height:0;min-width:0}
@@ -302,6 +307,24 @@
           <div class="ticks"><span>0.2&times;</span><span>1&times;</span><span>4&times;</span><span>8&times;</span></div>
         </div>
 
+        <div class="ctrl">
+          <div class="clabel"><span data-i18n="rumble">震动反馈</span>
+            <b id="rumbleState" style="font-size:10px;color:var(--ink-faint)"></b></div>
+
+          <div class="rumblerow">
+            <span class="rlabel" data-i18n="motorLow">左马达 · 低频</span>
+            <div class="meter"><i id="rumbleHeavy"></i></div>
+            <button class="b tiny" id="testHeavy" data-i18n="test">测试</button>
+          </div>
+          <div class="rumblerow">
+            <span class="rlabel" data-i18n="motorHigh">右马达 · 高频</span>
+            <div class="meter"><i id="rumbleLight"></i></div>
+            <button class="b tiny" id="testLight" data-i18n="test">测试</button>
+          </div>
+          <div class="hint" id="rumbleHint" data-i18n="rumbleIdle">游戏发来的震动会实时转发到物理手柄</div>
+        </div>
+
+        <div class="sep"></div>
 
         <button class="b primary" id="runBtn" data-i18n="start">启动</button>
         <button class="b" id="stopBtn" data-i18n="stop" style="display:none">停止</button>
@@ -350,6 +373,9 @@
       kvSource:'来源', kvVirtual:'虚拟手柄', kvMax:'物理最大值', kvRights:'权限',
       admin:'管理员', standard:'标准', notFound:'未找到',
       stageTitle:'键位绑定',
+      rumble:'震动反馈', motorLow:'左马达 · 低频', motorHigh:'右马达 · 高频',
+      test:'测试', rumbleIdle:'游戏发来的震动会实时转发到物理手柄',
+      rumbleLive:'接收中', rumbleNone:'等待游戏',
       resetBind:'重置', capHint:'请按下手柄上想绑定的按键…',
       needAdmin:'未以管理员运行，无法隐藏物理手柄。', restartAdmin:'以管理员身份重启'
     },
@@ -369,6 +395,9 @@
       kvSource:'Source', kvVirtual:'Virtual pad', kvMax:'Physical max', kvRights:'Rights',
       admin:'Administrator', standard:'Standard', notFound:'not found',
       stageTitle:'Key bindings',
+      rumble:'Rumble', motorLow:'Left · low freq', motorHigh:'Right · high freq',
+      test:'Test', rumbleIdle:'Rumble from the game is forwarded to the real pad',
+      rumbleLive:'receiving', rumbleNone:'waiting for game',
       resetBind:'Reset', capHint:'Now press the button on your pad…',
       needAdmin:'Not running as Administrator - the physical pad cannot be hidden.',
       restartAdmin:'Restart as Administrator'
@@ -466,6 +495,12 @@
 
     $('ltBar').style.width = (f.lt / 255 * 100) + '%';
     $('rtBar').style.width = (f.rt / 255 * 100) + '%';
+
+    const heavy = f.rumbleHeavy || 0, light = f.rumbleLight || 0;
+    $('rumbleHeavy').style.width = (heavy / 255 * 100) + '%';
+    $('rumbleLight').style.width = (light / 255 * 100) + '%';
+    $('rumbleState').textContent = (heavy || light) ? t('rumbleLive') : t('rumbleNone');
+    $('rumbleHint').textContent = f.rumbleErr || t('rumbleIdle');
 
     if (capturing) { doCapture(f); return; }
 
@@ -605,6 +640,22 @@
     }
     pushParams();
     setNote('noteAutoOk', [physMaxR, scale.toFixed(2), physMaxL, sL.toFixed(2)]);
+  });
+
+  // Local visual pulse: proves the click reached the UI even if the pad
+  // does not vibrate, so a dead button is distinguishable from a dead motor.
+  function pulseBar(id, level, ms){
+    const el = $(id);
+    el.style.width = level + '%';
+    setTimeout(() => { el.style.width = '0%'; }, ms);
+  }
+  $('testHeavy').addEventListener('click', () => {
+    pulseBar('rumbleHeavy', 80, 600);
+    post('testRumble', {heavy:200, light:0, ms:600});
+  });
+  $('testLight').addEventListener('click', () => {
+    pulseBar('rumbleLight', 80, 600);
+    post('testRumble', {heavy:0, light:200, ms:600});
   });
 
   $('langEn').addEventListener('click', () => { lang='en'; localStorage.setItem('stickfix.lang',lang); applyLang(); });
