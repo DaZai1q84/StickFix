@@ -326,7 +326,7 @@
             <input type="range" class="rslider" id="rngLight" min="0" max="100" step="1" value="0" />
             <span class="rval" id="valLight">0</span>
           </div>
-          <div class="hint padinfo" id="rumbleHint"></div>
+          <div class="hint" id="rumbleHint" data-i18n="rumbleIdle">拖动滑块即可直接体验震动；游戏中震动会自动显示</div>
         </div>
 
         <div class="sep"></div>
@@ -358,6 +358,12 @@
 <script>
 (function(){
   const $ = id => document.getElementById(id);
+  let logBuf = [];
+  function uiLog(msg){
+    logBuf.push(msg);
+    if (logBuf.length > 40) logBuf.shift();
+    post('log', {msg: msg});
+  }
   const bridge = (typeof chrome !== 'undefined' && chrome.webview) ? chrome.webview : null;
   const post = (type, payload = {}) => { try { bridge && bridge.postMessage({type, payload}); } catch (e) {} };
 
@@ -381,7 +387,7 @@
       admin:'管理员', standard:'标准', notFound:'未找到',
       stageTitle:'键位绑定',
       rumble:'震动反馈', motorLow:'左马达 · 低频', motorHigh:'右马达 · 高频',
-      test:'测试', rumbleIdle:'游戏发来的震动会实时转发到物理手柄',
+      test:'测试', rumbleIdle:'拖动滑块即可直接体验震动；游戏中震动会自动显示',
       rumbleLive:'震动中', rumbleNone:'静止',
       resetBind:'重置', capHint:'请按下手柄上想绑定的按键…',
       needAdmin:'未以管理员运行，无法隐藏物理手柄。', restartAdmin:'以管理员身份重启'
@@ -404,7 +410,7 @@
       admin:'Administrator', standard:'Standard', notFound:'not found',
       stageTitle:'Key bindings',
       rumble:'Rumble', motorLow:'Left · low freq', motorHigh:'Right · high freq',
-      test:'Test', rumbleIdle:'Rumble from the game is forwarded to the real pad',
+      test:'Test', rumbleIdle:'Drag a slider to feel the rumble; in-game rumble shows here',
       rumbleLive:'Vibrating', rumbleNone:'Idle',
       resetBind:'Reset', capHint:'Now press the button on your pad…',
       needAdmin:'Not running as Administrator - the physical pad cannot be hidden.',
@@ -448,9 +454,9 @@
   let lastHeavy = -1, lastLight = -1;
   let lastIssue = 0;
   const RUMBLE_MS = 5000;          // long duration, refreshed well before it ends
-  const REFRESH_MS = 1500;         // keep a sustained rumble alive
-  const MIN_INTERVAL = 90;         // never restart the effect more often than this
-  const STEP = 0.05;               // quantise the level so restarts stay rare
+  const REFRESH_MS = 4000;         // keep a sustained rumble alive (effect lasts 5s)
+  const MIN_INTERVAL = 100;        // never restart the effect more often than this
+  const STEP = 0.10;               // quantise the level so restarts stay rare
   let stateSlot = -1, stateVirt = '';
 
   const CX = 120, CY = 120, R = 92, FULL = 32767;
@@ -462,7 +468,13 @@
   // The virtual pad (ViGEm) must never be driven from here: ViGEm reports
   // any rumble it receives back to us as if the game had asked for it, which
   // feeds back into the UI and makes the sliders jump around.
-  function isVirtualPad(gp){
+  let virtualPadIndex = -1;
+  let lastPlayedIdx = -1;
+  let lastStateLabel = '';
+  let lastRumbleErr = '';
+  let gameRumbleStreak = 0;
+  function isVirtualPad(gp, index){
+    if (virtualPadIndex >= 0 && index === virtualPadIndex) return true;
     const id = ((gp && gp.id) || '').toLowerCase();
     return id.includes('6e4a8750') || id.includes('nefarius') || id.includes('vigem');
   }
@@ -471,9 +483,16 @@
     if (!navigator.getGamepads) return;
     let pads = [];
     try { pads = navigator.getGamepads() || []; } catch (e) { return; }
-    for (const gp of pads) {
+    let acted = 0;
+    for (let i = 0; i < pads.length; i++) {
+      const gp = pads[i];
       if (!gp || !gp.vibrationActuator || !gp.vibrationActuator.playEffect) continue;
-      if (isVirtualPad(gp)) continue;
+      if (isVirtualPad(gp, gp.index !== undefined ? gp.index : i)) {
+        uiLog('SKIP virtual pad idx=' + (gp.index !== undefined ? gp.index : i));
+        continue;
+      }
+      const gidx = gp.index !== undefined ? gp.index : i;
+      if (gidx !== lastPlayedIdx) { lastPlayedIdx = gidx; post('playIndex', {index:gidx}); }
       try {
         const pr = gp.vibrationActuator.playEffect('dual-rumble', {
           startDelay: 0,
@@ -482,8 +501,13 @@
           strongMagnitude: Math.max(0, Math.min(1, strong))
         });
         if (pr && pr.catch) pr.catch(() => {});
-      } catch (e) {}
+        acted++;
+        uiLog('PLAYEFFECT idx=' + (gp.index !== undefined ? gp.index : i) +
+              ' target=' + (gp.id||'?').slice(0,14) +
+              ' strong=' + strong.toFixed(2) + ' weak=' + weak.toFixed(2) + ' dur=' + duration);
+      } catch (e) { uiLog('PLAYEFFECT error ' + e.message); }
     }
+    if (!acted) uiLog('PLAYEFFECT no-target (pads=' + pads.length + ')');
   }
 
   // Decides what the pad should be doing and pushes it, but only when it is
@@ -511,7 +535,12 @@
 
     lastHeavy = h; lastLight = l; lastIssue = now;
     vibrate(h, l, (h || l) ? RUMBLE_MS : 0);
-    $('rumbleState').textContent = (h || l) ? t('rumbleLive') : t('rumbleNone');
+    const label = (h || l) ? t('rumbleLive') : t('rumbleNone');
+    if (label !== lastStateLabel) {
+      lastStateLabel = label;
+      $('rumbleState').textContent = label;
+      uiLog('STATE ' + label);
+    }
   }
 
   // Lists the pads the browser exposes and marks which one we drive.
@@ -529,6 +558,7 @@
                  + '  recv=' + gameRumbleEvents;
       if (info === padInfoCache) return padInfoCache;
       padInfoCache = info;
+      uiLog('PADLIST ' + info);
       return info;
     } catch (e) { return 'err'; }
   }
@@ -550,6 +580,8 @@
     else if (m.type === 'state') onState(m.payload);
     else if (m.type === 'error') onError(m.payload);
     else if (m.type === 'hiddenState') onHidden(m.payload);
+    else if (m.type === 'virtualIndex') onVirtualIndex(m.payload);
+    else if (m.type === 'virtualPadFound') onVirtualPadFound(m.payload);
   }
   if (bridge) bridge.addEventListener('message', onHostMessage);
   window.addEventListener('message', onHostMessage);
@@ -557,6 +589,10 @@
 
   function onHello(p){
     admin = p.admin;
+    if (p.virtualPadIndex !== undefined) {
+      virtualPadIndex = p.virtualPadIndex;
+      uiLog('virtualPadIndex=' + virtualPadIndex);
+    }
     scale = p.scale; leftScale = p.leftScale;
     $('scale').value = scale; $('left').value = leftScale;
     syncRange($('scale')); syncRange($('left'));
@@ -608,9 +644,10 @@
     const heavy = f.rumbleHeavy || 0, light = f.rumbleLight || 0;
     if (heavy !== gameHeavy || light !== gameLight) {
       gameHeavy = heavy; gameLight = light;
-      if (heavy || light) gameRumbleEvents++;
-      // a rumble coming from the game takes over from the sliders
-      if (heavy || light) manualMode = false;
+      if (heavy || light) { gameRumbleEvents++; gameRumbleStreak++; }
+      else gameRumbleStreak = 0;
+      // the game only takes over from the sliders once it keeps rumbling
+      if (gameRumbleStreak >= 2) manualMode = false;
       if (!manualMode) {
         $('rngHeavy').value = Math.round(heavy / 255 * 100);
         $('rngLight').value = Math.round(light / 255 * 100);
@@ -621,7 +658,10 @@
       pushRumble();
     }
     $('rumbleState').textContent = (heavy || light) ? t('rumbleLive') : t('rumbleNone');
-    $('rumbleHint').textContent = f.rumbleErr || t('rumbleIdle');
+    if (f.rumbleErr !== lastRumbleErr) {
+      lastRumbleErr = f.rumbleErr || '';
+      $('rumbleHint').textContent = f.rumbleErr || t('rumbleIdle');
+    }
 
     if (capturing) { doCapture(f); return; }
 
@@ -777,6 +817,7 @@
       syncRange(el);
       setLevel(v);
       manualMode = true;              // the sliders stay in control
+      uiLog('SLIDER ' + id + ' = ' + v);
       post('manualRumble', {active:true});
       pushRumble();
     });
@@ -799,7 +840,6 @@
     renderNote(); updateStatus(); renderKv();
     setInterval(renderKv, 1000);
     setInterval(() => pushRumble(false), 500);
-    setInterval(() => { $('rumbleHint').textContent = padList(); }, 1500);
   }
 
   loadBinds();

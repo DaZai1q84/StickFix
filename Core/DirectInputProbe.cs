@@ -92,4 +92,31 @@ public static class DirectInputProbe
         foreach (var k in mins.Keys)
             Console.WriteLine($"{k,-52} min={mins[k],7} max={maxs[k],7} span={maxs[k] - mins[k],7}");
     }
+
+    /// <summary>
+    /// Index of the ViGEm virtual gamepad inside the DirectInput enumeration.
+    /// Chrome builds its gamepad list from the same DirectInput enumeration,
+    /// so the position matches the browser's index.
+    /// </summary>
+    public static int FindVirtualPadIndex()
+    {
+        try
+        {
+            var di = new DirectInput();
+            var instances = di.GetDevices(DeviceType.Gamepad, DeviceEnumerationFlags.AttachedOnly);
+            if (instances.Count == 0)
+                instances = di.GetDevices(DeviceType.Joystick, DeviceEnumerationFlags.AttachedOnly);
+
+            int index = 0;
+            foreach (var inst in instances)
+            {
+                // ViG emulates the Xbox 360 controller with this well-known GUID.
+                if (inst.InstanceGuid.ToString().StartsWith("6e4a8750", StringComparison.OrdinalIgnoreCase))
+                    return index;
+                index++;
+            }
+        }
+        catch { }
+        return -1;
+    }
 }

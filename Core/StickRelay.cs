@@ -58,6 +58,15 @@ public sealed class StickRelay : IDisposable
     /// <summary>Rumble levels as requested by the game: (heavy/low, light/high) 0-255.</summary>
     public event Action<byte, byte>? OnRumble;
 
+    /// <summary>Browser index of the pad that was last driven by the UI.</summary>
+    public int LastPlayedIndex { get; set; } = -1;
+
+    /// <summary>
+    /// Raised when rumble comes back from a pad we just drove - that pad is
+    /// the virtual one and must not be driven again.
+    /// </summary>
+    public event Action<int>? OnVirtualPadDetected;
+
     /// <summary>Last rumble values received from the game.</summary>
     public byte RumbleHeavy { get; private set; }
     public byte RumbleLight { get; private set; }
@@ -84,51 +93,10 @@ public sealed class StickRelay : IDisposable
         RumbleHeavy = heavy;
         RumbleLight = light;
         RumbleReceived = true;
+        Log.Write($"FEEDBACK heavy={heavy} light={light} suppress={SuppressRumble} idx={LastPlayedIndex}");
         if (SuppressRumble) return;
+        if (LastPlayedIndex >= 0) OnVirtualPadDetected?.Invoke(LastPlayedIndex);
         OnRumble?.Invoke(heavy, light);
-        PushRumble(heavy, light);
-    }
-
-    private void PushRumble(byte heavy, byte light)
-    {
-        if (SourceSlot < 0) return;
-        if (!XInput.TryGetState((uint)SourceSlot, out var g))
-        {
-            RumbleError = "Controller not found";
-            return;
-        }
-        if (!XInput.TrySetState((uint)SourceSlot, ref g, heavy, light))
-        {
-            RumbleError = "Controller rejected rumble (XInputSetState failed)";
-        }
-        else
-        {
-            RumbleError = null;
-        }
-    }
-
-    /// <summary>
-    /// Manual rumble pulse on the physical controller (for testing).
-    /// The motor value is re-sent continuously, because many pads stop
-    /// vibrating as soon as the output report stops arriving.
-    /// </summary>
-    public void TestRumble(byte heavy, byte light, int milliseconds)
-    {
-        int slot = SourceSlot >= 0 ? SourceSlot : XInput.FindConnectedSlot();
-        if (slot < 0) return;
-
-        int saved = SourceSlot;
-        SourceSlot = slot;
-
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        int total = Math.Max(50, milliseconds);
-        while (sw.Elapsed.TotalMilliseconds < total)
-        {
-            PushRumble(heavy, light);
-            Thread.Sleep(12);
-        }
-        PushRumble(0, 0);
-        SourceSlot = saved;
     }
 
     public string? LastError { get; private set; }
@@ -153,10 +121,11 @@ public sealed class StickRelay : IDisposable
 
             _vigem.Send(g.Buttons, g.LeftTrigger, g.RightTrigger, lx, ly, rx, ry);
 
-            // Many controllers only rumble while output reports keep coming,
-            // so re-send the motor values for as long as the game wants them.
-            if (RumbleHeavy != 0 || RumbleLight != 0)
-                PushRumble(RumbleHeavy, RumbleLight);
+            // NOTE: do not drive the physical motors from here.
+            // XInputSetState is not honoured by this controller, and it does
+            // overwrite the motor state that the browser's playEffect just
+            // set - which chops the rumble into bursts.
+            // The browser (Gamepad API) is the only driver of the motors.
 
             OnFrame?.Invoke(new StickFrame(
                 g.ThumbLX, g.ThumbLY, g.ThumbRX, g.ThumbRY,

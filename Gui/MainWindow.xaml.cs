@@ -42,13 +42,22 @@ public partial class MainWindow : Window
 
         webView.CoreWebView2.Navigate("https://ui.local/index.html");
 
+        var idxTimer = new System.Threading.Timer(_ => RefreshVirtualIndex(), null, 1500, 1500);
+
         _relay = new Core.StickRelay();
         _relay.OnFrame += OnRelayFrame;
         _relay.OnRumble += OnRumble;
+        _relay.OnVirtualPadDetected += idx =>
+        {
+            Core.Log.Write($"VIRTUAL_PAD_DETECTED idx={idx}");
+            Send("virtualPadFound", new { index = idx });
+        };
 
         // The physical pad is hidden only while the correction is running
         // (there is no virtual pad to fall back on before that).
         _elevated = Core.HidNodes.IsAdmin();
+        Core.Log.FilePath = Path.Combine(AppContext.BaseDirectory, "stickfix.log");
+        Core.Log.Write($"=== START admin={_elevated} slot={Core.XInput.FindConnectedSlot()} ===");
 
         // Self-heal: if a previous run was killed while the pad was hidden,
         // bring it back so games are not left without a controller.
@@ -63,11 +72,24 @@ public partial class MainWindow : Window
         {
             admin = _elevated,
             hidden = _hidden,
+            virtualPadIndex = Core.DirectInputProbe.FindVirtualPadIndex(),
             slot = Core.XInput.FindConnectedSlot(),
             hidNodes = Core.HidNodes.ListGamepadHidNodes(),
             scale = _relay?.Scale ?? 2.0,
             leftScale = _relay?.LeftScale ?? 1.0,
         });
+    }
+
+    private int _lastVirtualIndex = -2;
+    private int _lastPlayedIndex = -1;
+
+    private void RefreshVirtualIndex()
+    {
+        int idx = Core.DirectInputProbe.FindVirtualPadIndex();
+        if (idx == _lastVirtualIndex) return;
+        _lastVirtualIndex = idx;
+        Send("virtualIndex", new { index = idx });
+        Core.Log.Write($"VIRTUAL_INDEX {idx}");
     }
 
     private void OnRelayFrame(Core.StickFrame f)
@@ -142,15 +164,19 @@ public partial class MainWindow : Window
                 case "params": ApplyParams(p); break;
                 case "hidePhysical": SetHidden(p.GetBoolean()); break;
                 case "restartElevated": RestartElevated(); break;
+                case "virtualPadFound":
+                    break;
                 case "manualRumble":
                     if (_relay is not null)
                         _relay.SuppressRumble = p.TryGetProperty("active", out var ma) && ma.GetBoolean();
+                    Core.Log.Write($"MANUAL_RUMBLE active={_relay?.SuppressRumble}");
                     break;
-                case "testRumble":
-                    _relay?.TestRumble(
-                        p.TryGetProperty("heavy", out var hv) ? (byte)hv.GetInt32() : (byte)0,
-                        p.TryGetProperty("light", out var lv) ? (byte)lv.GetInt32() : (byte)0,
-                        p.TryGetProperty("ms", out var mv) ? mv.GetInt32() : 400);
+                case "playIndex":
+                    _lastPlayedIndex = p.TryGetProperty("index", out var pi) ? pi.GetInt32() : -1;
+                    if (_relay is not null) _relay.LastPlayedIndex = _lastPlayedIndex;
+                    break;
+                case "log":
+                    Core.Log.Write("UI " + (p.TryGetProperty("msg", out var lm) ? lm.GetString() : ""));
                     break;
                 case "close": Close(); break;
             }
@@ -221,6 +247,7 @@ public partial class MainWindow : Window
                 if (Core.HidNodes.SetDisabled(n, true)) _hidden = true;
         }
 
+        RefreshVirtualIndex();
         Send("state", new { running = true, slot = slot, virtualSlot = _relay.VirtualSlot, hidden = _hidden });
     }
 
