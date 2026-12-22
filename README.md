@@ -92,6 +92,11 @@ python Gui\ui\audit.py
 
 它会检查类名冲突、CSS 结构完整性和中英文案键位是否对齐。
 
+## 交接文档 / Handoff
+
+维护与二次开发前请先读 [HANDOFF.md](HANDOFF.md)：里面记录了关键机制、已踩过的坑、
+诊断手段和未实现的设计建议。
+
 ## 许可 / License
 
 MIT
