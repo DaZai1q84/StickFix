@@ -131,6 +131,13 @@ undefined = sorted(c for c in called if c not in defined)
 if undefined:
     problems.append(f"js handler called but not defined : {undefined}")
 
+# ---------- javascript: every referenced element id must exist ----------
+ids_in_html = set(re.findall(r'id="([^"]+)"', s))
+refs = set(re.findall(r"\$\('([^']+)'\)", js))
+missing_ids = sorted(r for r in refs if r not in ids_in_html)
+if missing_ids:
+    problems.append(f"js references missing element id : {missing_ids}")
+
 # ---------- i18n ----------
 keys_used = set(re.findall(r'data-i18n="([^"]+)"', s))
 
