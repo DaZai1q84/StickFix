@@ -73,7 +73,9 @@
   .stick svg{width:100%;max-width:min(330px,100%);height:auto;max-height:100%;min-height:0;
              display:block;flex:0 1 auto}
 
+  .ring{fill:none;stroke:#2a2f36;stroke-width:1}
   .ring-in{fill:none;stroke:#232830;stroke-width:1}
+  .cross{stroke:#22272e;stroke-width:1}
   .reach{fill:none;stroke:var(--accent-line);stroke-width:1.5;stroke-dasharray:2 5;stroke-linecap:round}
   .ghost{fill:var(--ink-faint)}
   .dot-v{fill:var(--accent)}
@@ -89,6 +91,9 @@
   .v i{display:block;font-style:normal;font-size:9px;letter-spacing:.12em;text-transform:uppercase;
         color:var(--ink-faint);margin-top:3px}
 
+  .sticks.locked .bindable,.padstrip.locked .bindable{opacity:.3;pointer-events:none}
+  .bindable{cursor:pointer}
+  .bindhint{font-size:10px;color:var(--ink-faint)}
   .padstrip{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;
             gap:10px 14px;flex-wrap:wrap;padding:12px 20px 14px;border-top:1px solid var(--line-soft)}
   .dpad,.face{display:grid;grid-template-columns:repeat(3,23px);grid-template-rows:repeat(3,23px);gap:2px}
@@ -124,25 +129,8 @@
   .rslider{flex:1 1 auto;min-width:60px;max-width:none}
   .rval{font-family:var(--mono);font-size:10.5px;color:var(--ink-dim);width:30px;
         text-align:right;flex:0 0 auto;font-variant-numeric:tabular-nums}
-  .padwrap{flex:1;min-height:0;display:grid;place-items:center;padding:4px 12px 10px;overflow:hidden}
-  .pad{width:100%;height:100%;max-width:640px}
-  .outline{fill:none;stroke:#39404a;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-  .outline.dim{stroke:#2d333b}
-  .ring{fill:none;stroke:#39404a;stroke-width:1.6}
-  .cross{stroke:#2d333b;stroke-width:1.2}
-  .trigshape{fill:none;transition:fill .06s linear}
-  .trig{fill:#8b8f97;font-size:11px;font-family:var(--mono);text-anchor:middle;pointer-events:none}
-  .slbl{fill:#5c6068;font-size:10px;letter-spacing:.12em;text-anchor:middle}
-  .sval{fill:#8b8f97;font-size:11px;font-family:var(--mono);text-anchor:middle}
-  .sval.out{fill:var(--accent)}
-  .trig.dim{fill:#5c6068}
-  .bindable{cursor:pointer}
-  .bindable .outline{transition:stroke .15s,fill .15s}
-  .bindable:hover .outline{stroke:var(--accent)}
-  .bindable.on .outline{stroke:var(--accent);fill:var(--accent-soft)}
-  .bindable.on .trig{fill:var(--accent)}
-  .padwrap.locked .bindable{opacity:.3;pointer-events:none}
-  .bindhint{font-size:10px;color:var(--ink-faint)}
+  .padinfo{height:34px;overflow:hidden;line-height:1.7;margin-top:8px;
+           font-family:var(--mono);font-size:9.5px}
 
   /* ---------- side ---------- */
   .side{display:flex;flex-direction:column;min-height:0;min-width:0}
@@ -234,85 +222,81 @@
   <main>
     <section class="panel stage">
       <div class="stagehead">
-        <span class="stitle" data-i18n="bindTitle">键位绑定</span>
+        <span class="stitle" data-i18n="stageTitle">键位绑定</span>
         <div class="headright">
-          <span class="bindhint" id="bindHint" data-i18n="bindLocked">启动修正后可自定义</span>
+          <span class="bindhint" id="bindHint" data-i18n="bindLocked">启动修正后可自定义键位</span>
           <button class="b ghostbtn" id="resetBind" data-i18n="resetBind">重置</button>
         </div>
       </div>
+      <div class="sticks locked" id="padWrap">
+        <div class="stick">
+          <svg viewBox="0 0 240 240">
+            <circle class="ring" cx="120" cy="120" r="92"/>
+            <circle class="ring-in" cx="120" cy="120" r="38"/>
+            <line class="cross" x1="26" y1="120" x2="214" y2="120"/>
+            <line class="cross" x1="120" y1="26" x2="120" y2="214"/>
+            <circle id="lReach" class="reach" cx="120" cy="120" r="46" style="display:none"/>
+            <circle id="lGhost" class="ghost" cx="120" cy="120" r="4"/>
+            <circle id="lDot" class="dot-v" cx="120" cy="120" r="5"/>
+            <circle class="hub" cx="120" cy="120" r="2.5"/>
+          </svg>
+          <div class="slabel" data-i18n="leftStick">左摇杆</div>
+          <div class="svals">
+            <div class="v raw"><b id="lRaw">0</b><i data-i18n="raw">原始</i></div>
+            <div class="v out"><b id="lOut">0</b><i data-i18n="out">输出</i></div>
+          </div>
+        </div>
 
-      <div class="padwrap locked" id="padWrap">
-        <svg class="pad" viewBox="0 0 620 392" preserveAspectRatio="xMidYMid meet">
-          <path class="outline" d="M 62 208 C 62 148 104 112 168 100 C 206 91 232 86 262 86 L 358 86
-                                 C 388 86 414 91 452 100 C 516 112 558 148 558 208
-                                 C 558 254 532 284 492 299 C 458 312 432 304 408 292
-                                 C 380 278 240 278 212 292 C 188 304 162 312 128 299
-                                 C 88 284 62 254 62 208 Z"/>
-          <path class="outline dim" d="M 122 98 C 182 70 438 70 498 98"/>
+        <div class="stick">
+          <svg viewBox="0 0 240 240">
+            <circle class="ring" cx="120" cy="120" r="92"/>
+            <circle class="ring-in" cx="120" cy="120" r="38"/>
+            <line class="cross" x1="26" y1="120" x2="214" y2="120"/>
+            <line class="cross" x1="120" y1="26" x2="120" y2="214"/>
+            <circle id="rReach" class="reach" cx="120" cy="120" r="46" style="display:none"/>
+            <circle id="rGhost" class="ghost" cx="120" cy="120" r="4"/>
+            <circle id="rDot" class="dot-v" cx="120" cy="120" r="5"/>
+            <circle class="hub" cx="120" cy="120" r="2.5"/>
+          </svg>
+          <div class="slabel" data-i18n="rightStick">右摇杆</div>
+          <div class="svals">
+            <div class="v raw"><b id="rRaw">0</b><i data-i18n="raw">原始</i></div>
+            <div class="v out"><b id="rOut">0</b><i data-i18n="out">输出</i></div>
+          </div>
+        </div>
+      </div>
 
-          <rect class="outline trigshape" id="ltShape" x="100" y="36" width="86" height="30" rx="13"/>
-          <rect class="outline trigshape" id="rtShape" x="434" y="36" width="86" height="30" rx="13"/>
-          <text class="trig" x="143" y="56">LT</text>
-          <text class="trig" x="477" y="56">RT</text>
+      <div class="padstrip locked" id="padStrip">
+        <div class="dpad">
+          <div class="k u" data-pos="dpadUp">&#9650;</div>
+          <div class="k l" data-pos="dpadLeft">&#9664;</div>
+          <div class="k r" data-pos="dpadRight">&#9654;</div>
+          <div class="k d" data-pos="dpadDown">&#9660;</div>
+        </div>
 
-          <g class="bindable" data-pos="lb"><text class="trig dim" x="168" y="96">LB</text></g>
-          <g class="bindable" data-pos="rb"><text class="trig dim" x="452" y="96">RB</text></g>
+        <div class="grp">
+          <span class="k wide" data-pos="lb">LB</span>
+          <span class="tlabel">LT</span>
+          <div class="meter"><i id="ltBar"></i></div>
+        </div>
 
-          <g class="bindable" data-pos="minus">
-            <circle class="outline" cx="272" cy="118" r="13"/>
-            <text class="trig" x="272" y="123">&#8722;</text>
-          </g>
-          <g class="bindable" data-pos="plus">
-            <circle class="outline" cx="312" cy="118" r="13"/>
-            <text class="trig" x="312" y="123">+</text>
-          </g>
+        <div class="grp">
+          <span class="k wide" data-pos="minus">&#8722;</span>
+          <span class="k wide" data-pos="plus">+</span>
+        </div>
 
-          <g class="bindable" data-pos="dpadUp"><rect class="outline" x="125" y="131" width="26" height="26" rx="4"/></g>
-          <g class="bindable" data-pos="dpadLeft"><rect class="outline" x="99" y="157" width="26" height="26" rx="4"/></g>
-          <g class="bindable" data-pos="dpadRight"><rect class="outline" x="151" y="157" width="26" height="26" rx="4"/></g>
-          <g class="bindable" data-pos="dpadDown"><rect class="outline" x="125" y="183" width="26" height="26" rx="4"/></g>
+        <div class="grp">
+          <div class="meter"><i id="rtBar"></i></div>
+          <span class="tlabel">RT</span>
+          <span class="k wide" data-pos="rb">RB</span>
+        </div>
 
-          <g class="bindable" id="faceUp" data-pos="faceUp">
-            <circle class="outline" cx="492" cy="124" r="15"/>
-            <text class="trig" x="492" y="129">Y</text>
-          </g>
-          <g class="bindable" id="faceLeft" data-pos="faceLeft">
-            <circle class="outline" cx="452" cy="166" r="15"/>
-            <text class="trig" x="452" y="171">X</text>
-          </g>
-          <g class="bindable" id="faceRight" data-pos="faceRight">
-            <circle class="outline" cx="532" cy="166" r="15"/>
-            <text class="trig" x="532" y="171">B</text>
-          </g>
-          <g class="bindable" id="faceDown" data-pos="faceDown">
-            <circle class="outline" cx="492" cy="208" r="15"/>
-            <text class="trig" x="492" y="213">A</text>
-          </g>
-
-          <g class="bindable" data-pos="l3">
-            <circle class="ring" cx="228" cy="258" r="44"/>
-            <line class="cross" x1="184" y1="258" x2="272" y2="258"/>
-            <line class="cross" x1="228" y1="214" x2="228" y2="302"/>
-            <circle id="lReach" class="reach" cx="228" cy="258" r="0" style="display:none"/>
-            <circle id="lGhost" class="ghost" cx="228" cy="258" r="4"/>
-            <circle id="lDot" class="dot-v" cx="228" cy="258" r="5"/>
-          </g>
-          <text class="slbl" x="228" y="322" text-anchor="middle" data-i18n="leftStick">左摇杆</text>
-          <text class="sval" id="lValA" x="228" y="340" text-anchor="middle">LX 0   LY 0</text>
-          <text class="sval out" id="lValB" x="228" y="356" text-anchor="middle">X 0   Y 0</text>
-
-          <g class="bindable" data-pos="r3">
-            <circle class="ring" cx="392" cy="272" r="44"/>
-            <line class="cross" x1="348" y1="272" x2="436" y2="272"/>
-            <line class="cross" x1="392" y1="228" x2="392" y2="316"/>
-            <circle id="rReach" class="reach" cx="392" cy="272" r="0" style="display:none"/>
-            <circle id="rGhost" class="ghost" cx="392" cy="272" r="4"/>
-            <circle id="rDot" class="dot-v" cx="392" cy="272" r="5"/>
-          </g>
-          <text class="slbl" x="392" y="338" text-anchor="middle" data-i18n="rightStick">右摇杆</text>
-          <text class="sval" id="rValA" x="392" y="356" text-anchor="middle">RX 0   RY 0</text>
-          <text class="sval out" id="rValB" x="392" y="372" text-anchor="middle">X 0   Y 0</text>
-        </svg>
+        <div class="face">
+          <div class="k fu" id="faceUp" data-pos="faceUp">Y</div>
+          <div class="k fr" id="faceRight" data-pos="faceRight">B</div>
+          <div class="k fd" id="faceDown" data-pos="faceDown">A</div>
+          <div class="k fl" id="faceLeft" data-pos="faceLeft">X</div>
+        </div>
       </div>
     </section>
 
@@ -399,7 +383,7 @@
       kvSource:'来源', kvVirtual:'虚拟手柄', kvMax:'物理最大值', kvRights:'权限',
       kvBrowser:'浏览器识别',
       admin:'管理员', standard:'标准', notFound:'未找到',
-      stageTitle:'键位绑定', bindTitle:'键位绑定', bindLocked:'启动修正后可自定义键位',
+      stageTitle:'键位绑定', bindLocked:'启动修正后可自定义键位',
       rumble:'震动反馈', motorLow:'左马达 · 低频', motorHigh:'右马达 · 高频',
       test:'测试', rumbleIdle:'拖动滑块即可直接体验震动；游戏中震动会自动显示',
       rumbleLive:'震动中', rumbleNone:'静止',
@@ -422,7 +406,7 @@
       kvSource:'Source', kvVirtual:'Virtual pad', kvMax:'Physical max', kvRights:'Rights',
       kvBrowser:'Browser pads',
       admin:'Administrator', standard:'Standard', notFound:'not found',
-      stageTitle:'Key bindings', bindTitle:'Key bindings', bindLocked:'Start the correction to customise',
+      stageTitle:'Key bindings', bindLocked:'Start the correction to customise keys',
       rumble:'Rumble', motorLow:'Left · low freq', motorHigh:'Right · high freq',
       test:'Test', rumbleIdle:'Drag a slider to feel the rumble; in-game rumble shows here',
       rumbleLive:'Vibrating', rumbleNone:'Idle',
@@ -448,6 +432,7 @@
   const FACE_CELLS = { up:'faceUp', right:'faceRight', down:'faceDown', left:'faceLeft' };
 
   let binds = Object.assign({}, DEFAULT_BINDS);
+  const FACE_LETTERS = { up:'Y', right:'B', down:'A', left:'X' };
   let capturing = null;
 
   /* ---------------- state ---------------- */
@@ -472,9 +457,7 @@
   const STEP = 0.05;               // quantise the level so restarts stay rare
   let stateSlot = -1, stateVirt = '';
 
-  const FULL = 32767;
-  const STICK_L = { x:222, y:258, r:42 };
-  const STICK_R = { x:378, y:276, r:42 };
+  const CX = 120, CY = 120, R = 92, FULL = 32767;
 
   /* ---------------- rumble ---------------- */
   // The vendor's own web tool drives rumble through the Chromium Gamepad API.
@@ -634,6 +617,8 @@
     running = !!p.running;
     const wrap = $('padWrap');
     if (wrap) wrap.classList.toggle('locked', !running);
+    const strip = $('padStrip');
+    if (strip) strip.classList.toggle('locked', !running);
     const reset = $('resetBind');
     if (reset) reset.disabled = !running;
     const hint = $('bindHint');
@@ -687,23 +672,19 @@
     pending = false;
     const f = latest; if (!f) return;
 
-    place($('lGhost'), f.rlx, f.rly, STICK_L); place($('lDot'), f.olx, f.oly, STICK_L);
-    place($('rGhost'), f.rrx, f.rry, STICK_R); place($('rDot'), f.orx, f.ory, STICK_R);
+    place($('lGhost'), f.rlx, f.rly); place($('lDot'), f.olx, f.oly);
+    place($('rGhost'), f.rrx, f.rry); place($('rDot'), f.orx, f.ory);
 
-    $('lValA').textContent = 'LX ' + f.rlx + '   LY ' + f.rly;
-    $('lValB').textContent = 'X ' + f.olx + '   Y ' + f.oly;
-    $('rValA').textContent = 'RX ' + f.rrx + '   RY ' + f.rry;
-    $('rValB').textContent = 'X ' + f.orx + '   Y ' + f.ory;
+    $('lRaw').textContent = f.rlx; $('lOut').textContent = f.olx;
+    $('rRaw').textContent = f.rrx; $('rOut').textContent = f.orx;
 
     const magR = Math.max(Math.abs(f.rrx), Math.abs(f.rry));
-    if (magR > physMaxR) { physMaxR = magR; showReach('rReach', physMaxR, STICK_R); }
+    if (magR > physMaxR) { physMaxR = magR; showReach('rReach', physMaxR); }
     const magL = Math.max(Math.abs(f.rlx), Math.abs(f.rly));
-    if (magL > physMaxL) { physMaxL = magL; showReach('lReach', physMaxL, STICK_L); }
+    if (magL > physMaxL) { physMaxL = magL; showReach('lReach', physMaxL); }
 
-    const ltf = Math.min(1, (f.lt || 0) / 255);
-    const rtf = Math.min(1, (f.rt || 0) / 255);
-    $('ltShape').style.fill = ltf > 0 ? 'rgba(242,178,92,' + (0.18 + 0.65 * ltf) + ')' : 'none';
-    $('rtShape').style.fill = rtf > 0 ? 'rgba(242,178,92,' + (0.18 + 0.65 * rtf) + ')' : 'none';
+    $('ltBar').style.width = (f.lt / 255 * 100) + '%';
+    $('rtBar').style.width = (f.rt / 255 * 100) + '%';
 
     const heavy = f.rumbleHeavy || 0, light = f.rumbleLight || 0;
     if (heavy !== gameHeavy || light !== gameLight) {
@@ -734,7 +715,8 @@
     for (const pos of ['up','right','down','left']){
       const key = 'face' + pos[0].toUpperCase() + pos.slice(1);
       const cell = $(FACE_CELLS[pos]);
-      if (cell) cell.classList.toggle('on', (f.btn & binds[key]) !== 0);
+      cell.textContent = FACE_LETTERS[pos];
+      cell.classList.toggle('on', (f.btn & binds[key]) !== 0);
     }
     for (const key of ['dpadUp','dpadDown','dpadLeft','dpadRight','lb','rb','minus','plus']){
       const el = document.querySelector('[data-pos="' + key + '"]');
@@ -745,19 +727,19 @@
   }
 
   // XInput: +Y is up. Screen: +Y is down -> negate.
-  function place(el, x, y, stick){
+  function place(el, x, y){
     const r = Math.min(1, Math.hypot(x, y) / FULL);
     const nx = (x / FULL) * r;
     const ny = (y / FULL) * r;
-    el.setAttribute('cx', (stick.x + nx * stick.r).toFixed(2));
-    el.setAttribute('cy', (stick.y - ny * stick.r).toFixed(2));
+    el.setAttribute('cx', (CX + nx * R).toFixed(2));
+    el.setAttribute('cy', (CY - ny * R).toFixed(2));
   }
 
   // The dashed ring shows how far the physical stick actually reaches.
-  function showReach(id, max, stick){
+  function showReach(id, max){
     const el = $(id);
-    const r = Math.min(1, max / FULL) * stick.r;
-    if (r < 4 || r > stick.r - 2) { el.style.display = 'none'; return; }
+    const r = Math.min(1, max / FULL) * R;
+    if (r < 5 || r > R - 2) { el.style.display = 'none'; return; }
     el.style.display = 'block';
     el.setAttribute('r', r.toFixed(2));
   }
@@ -910,6 +892,7 @@
   loadBinds();
   initBinds();
   { const w = $('padWrap'); if (w) w.classList.add('locked');
+    const st = $('padStrip'); if (st) st.classList.add('locked');
     const r = $('resetBind'); if (r) r.disabled = true; }
   applyLang();
 })();
