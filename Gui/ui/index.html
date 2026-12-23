@@ -91,8 +91,9 @@
   .v i{display:block;font-style:normal;font-size:9px;letter-spacing:.12em;text-transform:uppercase;
         color:var(--ink-faint);margin-top:3px}
 
-  .sticks.locked .bindable,.padstrip.locked .bindable{opacity:.3;pointer-events:none}
-  .bindable{cursor:pointer}
+  .sticks.locked [data-pos],.padstrip.locked [data-pos]{opacity:.3;pointer-events:none}
+  [data-pos]{cursor:pointer}
+  [data-pos].on{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
   .bindhint{font-size:10px;color:var(--ink-faint)}
   .padstrip{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;
             gap:10px 14px;flex-wrap:wrap;padding:12px 20px 14px;border-top:1px solid var(--line-soft)}
@@ -383,7 +384,7 @@
       kvSource:'来源', kvVirtual:'虚拟手柄', kvMax:'物理最大值', kvRights:'权限',
       kvBrowser:'浏览器识别',
       admin:'管理员', standard:'标准', notFound:'未找到',
-      stageTitle:'键位绑定', bindLocked:'启动修正后可自定义键位',
+      stageTitle:'键位绑定', bindLocked:'启动修正后可自定义键位', bindNeedRun:'请先启动修正，再自定义键位。',
       rumble:'震动反馈', motorLow:'左马达 · 低频', motorHigh:'右马达 · 高频',
       test:'测试', rumbleIdle:'拖动滑块即可直接体验震动；游戏中震动会自动显示',
       rumbleLive:'震动中', rumbleNone:'静止',
@@ -406,7 +407,7 @@
       kvSource:'Source', kvVirtual:'Virtual pad', kvMax:'Physical max', kvRights:'Rights',
       kvBrowser:'Browser pads',
       admin:'Administrator', standard:'Standard', notFound:'not found',
-      stageTitle:'Key bindings', bindLocked:'Start the correction to customise keys',
+      stageTitle:'Key bindings', bindLocked:'Start the correction to customise keys', bindNeedRun:'Start the correction first, then customise keys.',
       rumble:'Rumble', motorLow:'Left · low freq', motorHigh:'Right · high freq',
       test:'Test', rumbleIdle:'Drag a slider to feel the rumble; in-game rumble shows here',
       rumbleLive:'Vibrating', rumbleNone:'Idle',
@@ -623,6 +624,7 @@
     if (reset) reset.disabled = !running;
     const hint = $('bindHint');
     if (hint) hint.style.display = running ? 'none' : '';
+    if (!running) cancelCapture();
     $('runBtn').style.display  = running ? 'none' : 'grid';
     $('stopBtn').style.display = running ? 'grid' : 'none';
     if (p.virtualSlot !== undefined && p.virtualSlot >= 0) { stateVirt = 'slot ' + p.virtualSlot; renderKv(); }
@@ -769,6 +771,7 @@
 
   /* ---------------- binding UI ---------------- */
   function startCapture(pos){
+    if (!running) { setNote('bindNeedRun', [], 'warn'); return; }
     capturing = pos;
     document.querySelectorAll('.listening').forEach(e => e.classList.remove('listening'));
     const el = document.querySelector('[data-pos="' + pos + '"]');
@@ -789,6 +792,16 @@
         return;
       }
     }
+  }
+
+  // A capture depends on the relay pushing frames; when it stops there will
+  // be no more frames, so the capture has to be cancelled explicitly.
+  function cancelCapture(){
+    if (!capturing) return;
+    capturing = null;
+    document.querySelectorAll('.listening').forEach(e => e.classList.remove('listening'));
+    setNote(running ? 'noteRunning' : 'noteIdle', []);
+    uiLog('capture cancelled');
   }
 
   function saveBinds(){
